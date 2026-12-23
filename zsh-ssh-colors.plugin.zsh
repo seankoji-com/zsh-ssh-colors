@@ -49,7 +49,7 @@ ssh_colors_lookup() {
 }
 
 # Pull the destination out of an ssh command line: the first non-option
-# argument, with any user@ prefix removed.
+# argument, with any user@ prefix and ssh:// URI parts removed.
 #
 # The skip list matters. `ssh -l alice nas` would otherwise report 'alice' as
 # the destination, and `ssh nas uptime` has to still resolve to 'nas' rather
@@ -63,6 +63,16 @@ ssh_colors_destination() {
       -[BbcDEeFIiJLlmOoPpQRSWw]) skip=1 ;;
       # A bare flag, or the glued -ovalue form.
       -*) ;;
+      # ssh://[user@]host[:port], where an IPv6 host is in square brackets.
+      ssh://*)
+        arg=${${arg#ssh://}%%/*}
+        arg=${arg##*@}
+        if [[ "$arg" == \[*\]* ]]; then
+          arg=${${arg#\[}%%\]*}
+        else
+          arg=${arg%%:*}
+        fi
+        print -r -- "$arg"; return 0 ;;
       *) print -r -- "${arg##*@}"; return 0 ;;
     esac
   done
@@ -71,14 +81,22 @@ ssh_colors_destination() {
 
 ssh() {
   local dest color=''
-  dest=$(ssh_colors_destination "$@") && color=$(ssh_colors_lookup "$dest")
+  # Only colour when stdout is a terminal. In a file or a pipe the codes would
+  # corrupt the remote command's output.
+  [[ -t 1 ]] && dest=$(ssh_colors_destination "$@") &&
+    color=$(ssh_colors_lookup "$dest")
 
-  [[ -n "$color" ]] && printf '\033]11;%s\007' "$color"
+  if [[ -z "$color" ]]; then
+    command ssh "$@"
+    return
+  fi
 
-  command ssh "$@"
-  local exit_code=$?
-
-  [[ -n "$color" ]] && printf '\033]111\007'
-
-  return $exit_code
+  # Ctrl-C aborts this function as well as ssh. An always block still runs, and
+  # the construct keeps the exit status of ssh.
+  {
+    printf '\033]11;%s\007' "$color"
+    command ssh "$@"
+  } always {
+    printf '\033]111\007'
+  }
 }

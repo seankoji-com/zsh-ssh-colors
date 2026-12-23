@@ -39,15 +39,20 @@ Exact host mappings win over patterns.
 ## How it works
 
 Wraps `ssh`, emitting OSC 11 to set the background before the session and OSC
-111 to reset it after, including when the session fails. Both sequences are
-widely supported: xterm, WezTerm, iTerm2, kitty, Alacritty, foot. Terminals
-that do not understand them ignore them.
+111 to reset it after, including when the session fails or you press Ctrl-C.
+Both sequences are widely supported: xterm, WezTerm, iTerm2, kitty, Alacritty,
+foot. Terminals that do not understand them ignore them.
+
+Colours are only sent when standard output is a terminal, so
+`ssh nas cat file > copy` and `ssh nas cat file | less` get clean data and no
+tint.
 
 Arguments are passed through untouched and the real exit status is preserved.
 
 Finding the destination means skipping flags *and* the values of flags that
 take one, so `ssh -l alice nas` reports `nas` rather than `alice`, and
-`ssh nas uptime` reports `nas` rather than `uptime`.
+`ssh nas uptime` reports `nas` rather than `uptime`. An `ssh://alice@nas:2222`
+destination also reports `nas`.
 
 ## Functions
 
