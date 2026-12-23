@@ -237,7 +237,9 @@ EOF
         local received chunk
         zpty spec_tty "/bin/zsh -f -i -c 'source ./zsh-ssh-colors.plugin.zsh
           zstyle :ssh-colors:host nas \"#2d1b4d\"
-          ssh nas'; print -r -- \$? > ${(q)FAKEBIN}/status"
+          zshexit() { setopt > \"$FAKEBIN/options-after\"; }
+          setopt > \"$FAKEBIN/options-before\"
+          ssh nas; print next-command-ran'; print -r -- \$? > ${(q)FAKEBIN}/status"
         zpty -r -m spec_tty received '*connected*'
         zpty -w -n spec_tty $'\003'
         while zpty -r spec_tty chunk; do received+=$chunk; done
@@ -249,6 +251,63 @@ EOF
       The status should equal 130
       The output should start with $'\033]11;#2d1b4d\007connected'
       The output should end with $'\033]111\007'
+      The output should not include 'next-command-ran'
+      The contents of file "$FAKEBIN/options-after" should equal "$(<"$FAKEBIN/options-before")"
+    End
+
+    # Both options abandon a function at the first failure, which could skip
+    # ssh itself or the reset. A fresh shell is needed because errexit does not
+    # act in shells forked from ShellSpec.
+    Describe 'shells that stop on errors'
+      Parameters
+        errexit
+        errreturn
+      End
+      fail_with_option() {
+        FAKE_SSH_EXIT=7 /bin/zsh -f -c '
+          source ./zsh-ssh-colors.plugin.zsh
+          zstyle :ssh-colors:host nas "#2d1b4d"
+          setopt $1
+          ssh $2' zsh "$1" "$2"
+      }
+
+      It "still runs ssh for an unmapped host under $1"
+        When call on_terminal fail_with_option "$1" someotherhost
+        The status should equal 7
+        The output should equal 'ssh called: someotherhost'
+      End
+
+      It "still resets the background after a failure under $1"
+        When call on_terminal fail_with_option "$1" nas
+        The status should equal 7
+        The output should equal $'\033]11;#2d1b4d\007ssh called: nas\n\033]111\007'
+      End
+
+      It "leaves the caller's options alone under $1"
+        compare_options() (
+          setopt "$1"
+          setopt > "$FAKEBIN/options-before"
+          ssh nas
+          setopt > "$FAKEBIN/options-after"
+        )
+        When call on_terminal compare_options "$1"
+        The output should include 'ssh called: nas'
+        The contents of file "$FAKEBIN/options-before" should include "$1"
+        The contents of file "$FAKEBIN/options-after" should equal "$(<"$FAKEBIN/options-before")"
+      End
+    End
+
+    # Patterns are matched with the caller's options, so the wrapper must not
+    # reset them all.
+    It 'honours extendedglob in a host pattern'
+      run_it() {
+        setopt extendedglob
+        ZSH_SSH_COLORS_PATTERNS=('prod-<->~prod-0')
+        zstyle ':ssh-colors:pattern' 'prod-<->~prod-0' '#4d1b1b'
+        ssh prod-1
+      }
+      When call on_terminal run_it
+      The output should start with $'\033]11;#4d1b1b\007'
     End
 
     It 'preserves the exit status of the real ssh'

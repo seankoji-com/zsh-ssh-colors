@@ -80,6 +80,10 @@ ssh_colors_destination() {
 }
 
 ssh() {
+  # Under errexit or errreturn a failed lookup would skip ssh, and a failed ssh
+  # could skip the reset. Not `emulate -L zsh`, which would also turn off
+  # options such as extendedglob that host patterns may rely on.
+  setopt localoptions noerrexit noerrreturn
   local dest color=''
   # Only colour when stdout is a terminal. In a file or a pipe the codes would
   # corrupt the remote command's output.
